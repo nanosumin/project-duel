@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class PlayerMovement : MonoBehaviour
 {
@@ -10,12 +11,18 @@ public class PlayerMovement : MonoBehaviour
 
     [Header("Camera & Look")]
     [SerializeField] private Transform cameraTransform;
-    [SerializeField] private float lookSensitivity = 2f;
+    [SerializeField] private float lookSensitivity = 0.1f;
 
     private CharacterController characterController;
     private float rotationX;
     private Vector3 moveDirection = Vector3.zero;
     private float verticalVelocity;
+    private int cursorLockedFrame = -1;
+
+    public Transform AimSource => cameraTransform;
+
+    // Lets the weapon ignore the click that re-focuses the game view.
+    public bool CursorJustLocked => Time.frameCount == cursorLockedFrame;
 
     void Awake()
     {
@@ -34,8 +41,7 @@ public class PlayerMovement : MonoBehaviour
             }
         }
 
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        LockCursor(true);
     }
 
     void Update()
@@ -45,45 +51,86 @@ public class PlayerMovement : MonoBehaviour
             return;
         }
 
-        if (GameManager.Instance != null && GameManager.Instance.IsPredictingPhase())
+        HandleCursorToggle();
+        HandleLook();
+
+        if (MovementAllowed())
         {
-            HandlePredictionOverride();
+            HandleMovementInput();
+        }
+        else
+        {
+            moveDirection = Vector3.zero;
+        }
+
+        ApplyGravityAndMove();
+    }
+
+    private void HandleCursorToggle()
+    {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null)
+        {
             return;
         }
 
-        HandleLook();
-        HandleMovementInput();
-        ApplyGravityAndMove();
+        if (keyboard.escapeKey.wasPressedThisFrame)
+        {
+            LockCursor(false);
+        }
+        else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
+        {
+            LockCursor(true);
+        }
     }
 
     private void HandleLook()
     {
-        float mouseX = Input.GetAxis("Mouse X") * lookSensitivity;
-        float mouseY = Input.GetAxis("Mouse Y") * lookSensitivity;
+        Mouse mouse = Mouse.current;
+        if (mouse == null || Cursor.lockState != CursorLockMode.Locked)
+        {
+            return;
+        }
 
-        rotationX -= mouseY;
-        rotationX = Mathf.Clamp(rotationX, -90f, 90f);
+        Vector2 lookDelta = mouse.delta.ReadValue() * lookSensitivity;
+
+        rotationX = Mathf.Clamp(rotationX - lookDelta.y, -90f, 90f);
         cameraTransform.localRotation = Quaternion.Euler(rotationX, 0f, 0f);
-        transform.Rotate(Vector3.up * mouseX);
+        transform.Rotate(Vector3.up * lookDelta.x);
     }
 
     private void HandleMovementInput()
     {
-        float moveX = Input.GetAxis("Horizontal");
-        float moveZ = Input.GetAxis("Vertical");
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null)
+        {
+            moveDirection = Vector3.zero;
+            return;
+        }
+
+        float moveX = 0f;
+        float moveZ = 0f;
+
+        if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) moveX -= 1f;
+        if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) moveX += 1f;
+        if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) moveZ -= 1f;
+        if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) moveZ += 1f;
 
         Vector3 move = (transform.right * moveX + transform.forward * moveZ).normalized;
-        float currentSpeed = Input.GetKey(KeyCode.LeftShift) ? sprintSpeed : moveSpeed;
+        float currentSpeed = keyboard.leftShiftKey.isPressed ? sprintSpeed : moveSpeed;
         moveDirection = move * currentSpeed;
     }
 
     private void ApplyGravityAndMove()
     {
+        Keyboard keyboard = Keyboard.current;
+        bool jumpPressed = keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
+
         if (characterController.isGrounded)
         {
             verticalVelocity = -1f;
 
-            if (Input.GetButtonDown("Jump"))
+            if (jumpPressed)
             {
                 verticalVelocity = jumpForce;
             }
@@ -97,8 +144,20 @@ public class PlayerMovement : MonoBehaviour
         characterController.Move(velocity * Time.deltaTime);
     }
 
-    private void HandlePredictionOverride()
+    private void LockCursor(bool locked)
     {
-        // Phase 3: opponent prediction logic will override movement here.
+        if (locked && Cursor.lockState != CursorLockMode.Locked)
+        {
+            cursorLockedFrame = Time.frameCount;
+        }
+
+        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+        Cursor.visible = !locked;
+    }
+
+    private bool MovementAllowed()
+    {
+        DuelManager duel = DuelManager.Instance;
+        return duel == null || duel.AllowsMovement;
     }
 }

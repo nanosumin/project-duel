@@ -4,9 +4,6 @@ public class GameManager : MonoBehaviour
 {
     public static GameManager Instance { get; private set; }
 
-    [Header("Duel Phase (Phase 3+)")]
-    [SerializeField] private bool isPredictingPhase;
-
     void Awake()
     {
         if (Instance != null && Instance != this)
@@ -26,10 +23,8 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    public bool IsPredictingPhase() => isPredictingPhase;
-
-    public void SetPredictingPhase(bool predicting)
+    public bool IsPredictingPhase()
     {
-        isPredictingPhase = predicting;
+        return DuelManager.Instance != null && DuelManager.Instance.Phase == DuelPhase.Predict;
     }
 }
